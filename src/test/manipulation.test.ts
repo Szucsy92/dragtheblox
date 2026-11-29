@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { supportedAbove, gestureVelocity, throwVelocity, carryVelocity, leanFor, limitAccel, loadAccel } from '@/game/manipulation';
-import { BLOCK_SCALE, GRAVITY, PLAY_AREA, GROUP_BLOCK, GROUP_HELD, GROUP_PASSENGER, GROUP_GROUND, CARRY_MAX, CARRY_MAX_Y, FLICK_SPEED, THROW_MIN, TILT_MAX } from '@/game/shapes';
+import { BLOCK_SCALE, GRAVITY, PLAY_AREA, GROUP_BLOCK, GROUP_HELD, GROUP_PASSENGER, GROUP_GROUND, CARRY_MAX, CARRY_MAX_Y, CAMERA_FOV, FLICK_SPEED, GESTURE_REF_DIST, THROW_MIN, TILT_MAX } from '@/game/shapes';
 import type { Other } from '@/game/placement';
 
 // Rapier's rule: two colliders touch when each one's membership meets the other's filter.
@@ -43,9 +43,8 @@ describe('physical manipulation', () => {
     expect(leanFor({ x: 0.1, y: 0, z: 0 }).angle).toBe(0);
   });
   it('over a tower only a hard flick throws', () => {
-    const v = { x: 4, y: 0, z: 0 }; // between THROW_MIN and FLICK_SPEED
-    expect(4).toBeGreaterThan(THROW_MIN);
-    expect(4).toBeLessThan(FLICK_SPEED);
+    const mid = (THROW_MIN + FLICK_SPEED) / 2; // between the two thresholds
+    const v = { x: mid, y: 0, z: 0 };
     expect(throwVelocity(v)).not.toBeNull();
     expect(throwVelocity(v, FLICK_SPEED)).toBeNull();
   });
@@ -82,6 +81,27 @@ describe('careful tower carrying', () => {
   it('passes a small change straight through', () => {
     const v = limitAccel({ x: 1, y: 0, z: 0 }, { x: 1.001, y: 0, z: 0 }, 5, 1 / 60);
     expect(v.x).toBeCloseTo(1.001, 9);
+  });
+});
+
+describe('gesture thresholds match real finger speeds', () => {
+  // Normalised speed (world u/s at the reference camera distance) of a finger moving `hs` screen heights per second:
+  // independent of the camera distance, because the speed is scaled by REF / distance.
+  const pitch = 0.7;
+  const tanV = Math.tan((CAMERA_FOV * Math.PI) / 360);
+  const normalised = (hs: number) => (hs * 2 * tanV * GESTURE_REF_DIST) / Math.sin(pitch);
+
+  it('a normal or leisurely drag is neither a flick nor a throw (so the lift assistant stays on and nothing is thrown)', () => {
+    for (const hs of [0.05, 0.1, 0.17, 0.2]) {
+      expect(normalised(hs)).toBeLessThan(THROW_MIN);
+      expect(throwVelocity({ x: normalised(hs), y: 0, z: 0 })).toBeNull();
+    }
+  });
+
+  it('a quick, deliberate drag releases as a throw on the floor, and only a real flick throws over a tower', () => {
+    expect(normalised(0.35)).toBeGreaterThan(THROW_MIN);
+    expect(normalised(0.35)).toBeLessThan(FLICK_SPEED);
+    expect(normalised(0.8)).toBeGreaterThan(FLICK_SPEED);
   });
 });
 

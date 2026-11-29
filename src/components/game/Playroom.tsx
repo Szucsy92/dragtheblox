@@ -49,6 +49,8 @@ interface DragState {
   load: number[];
   /** Recent finger positions on the carry plane (for the throw). */
   samples: MotionSample[];
+  /** Height of the plane the samples were taken on: samples from different planes must never be compared. */
+  samplesY: number;
 }
 
 /** Let go of the held block and its passengers: gravity on, back to normal blocks. */
@@ -127,8 +129,12 @@ function DragController({ drag, onAbort }: { drag: React.MutableRefObject<DragSt
     // The finger's speed is judged where the block actually is (its own height) and at the default camera distance.
     // On the floor plane a finger at the top of a tall tower looks several times faster than it is, which used to
     // switch the lift assistant off (a "flick") exactly when a high block was being placed.
-    planeS.constant = -(d.last ? d.last.y : carryLevel);
+    const sampleY = d.last ? d.last.y : carryLevel;
+    planeS.constant = -sampleY;
     const sp = ray.ray.intersectPlane(planeS, tmpS);
+    // When the block climbs or drops, the plane jumps: points on different planes must not be compared (that would
+    // look like a huge speed for a moment: a false flick, or a throw if the finger lifts just then). Start afresh.
+    if (Math.abs(sampleY - d.samplesY) > 0.05) { d.samples = []; d.samplesY = sampleY; }
     if (sp) {
       d.samples.push({ time: now, x: sp.x, z: sp.z });
       d.samples = d.samples.filter((m) => now - m.time <= 160);
@@ -565,7 +571,7 @@ export default function Playroom() {
       const p = bodies.get(pid);
       if (p) setPassenger(p, true);
     }
-    drag.current = { id, pointerId: e.pointerId, x: e.clientX, y: e.clientY, offX: 0, offZ: 0, started: false, x0: e.clientX, y0: e.clientY, last: null, cmd: { x: 0, y: 0, z: 0 }, gscale: 1, vx: 0, vz: 0, wasSnapped: false, sticky: null, yaw: 0, load, samples: [] };
+    drag.current = { id, pointerId: e.pointerId, x: e.clientX, y: e.clientY, offX: 0, offZ: 0, started: false, x0: e.clientX, y0: e.clientY, last: null, cmd: { x: 0, y: 0, z: 0 }, gscale: 1, vx: 0, vz: 0, wasSnapped: false, sticky: null, yaw: 0, load, samples: [], samplesY: 0 };
     setActiveId(id);
     sfx.pick();
   }, [cancelDrag]);

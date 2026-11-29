@@ -94,9 +94,12 @@ export const CARRY_MAX = 14; // u/s: horizontal cap
 export const CARRY_MAX_Y = 28;
 export const ROT_GAIN = 14; // 1/s: how fast a carried block turns to its target yaw
 export const ROT_MAX = 14; // rad/s
-export const THROW_MIN = 3; // gesture speed (u/s) at release on the floor: slower = gentle place, faster = throw
+// Gesture speeds are normalised to the default camera distance (see GESTURE_REF_DIST), so they mean the same on screen:
+// 10 u/s is about a quarter of the screen height per second, 20 u/s about half. A leisurely drag (0.1-0.2 screen
+// heights per second) is neither a throw nor a flick; the old values (3 and 6) counted every normal drag as one.
+export const THROW_MIN = 10; // gesture speed (u/s) at release on the floor: slower = gentle place, faster = throw
 /** Gesture speed above which a throw is coming: the lift assistant steps aside (and releasing over a tower throws). */
-export const FLICK_SPEED = 6;
+export const FLICK_SPEED = 20;
 export const THROW_MAX = 24;
 
 // ---- Stable building ----
@@ -116,6 +119,8 @@ export const CAMERA_MIN_POLAR = 0.3;
 /** Framing: the view always covers at least this wide a stretch of rug (a few blocks are seen big), plus the padding. */
 export const FRAME_MIN_SPAN = 7;
 export const FRAME_PAD = 1.5;
+/** A cube is never framed smaller than this fraction of the screen width: scattered blocks may run off screen rather than shrink the building. */
+export const FRAME_MIN_BLOCK_FRACTION = 0.17;
 /** The view always leaves this much room above the tower, in blocks: the next block goes there. */
 export const FRAME_HEADROOM = 1.3;
 /** Finger speed is judged at this camera distance (the default view): zoomed out, the same finger speed is not a "flick". */
