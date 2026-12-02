@@ -117,10 +117,10 @@ export const CAMERA_FOV = 45;
 export const CAMERA_MAX_POLAR = 1.2; // rad from straight down: never a near-horizontal view (the finger ray gets useless)
 export const CAMERA_MIN_POLAR = 0.3;
 /** Framing: the view always covers at least this wide a stretch of rug (a few blocks are seen big), plus the padding. */
-export const FRAME_MIN_SPAN = 7;
-export const FRAME_PAD = 1.5;
+export const FRAME_MIN_SPAN = 8;
+export const FRAME_PAD = 1.8;
 /** A cube is never framed smaller than this fraction of the screen width: scattered blocks may run off screen rather than shrink the building. */
-export const FRAME_MIN_BLOCK_FRACTION = 0.17;
+export const FRAME_MIN_BLOCK_FRACTION = 0.16;
 /** The view always leaves this much room above the tower, in blocks: the next block goes there. */
 export const FRAME_HEADROOM = 1.3;
 /** Finger speed is judged at this camera distance (the default view): zoomed out, the same finger speed is not a "flick". */

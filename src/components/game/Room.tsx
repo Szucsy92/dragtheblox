@@ -7,7 +7,7 @@ function rugTexture() {
   const c = document.createElement("canvas");
   c.width = c.height = 1024;
   const g = c.getContext("2d")!;
-  const rings = ["#232a4a", "#1b2140", "#2a3157", "#1b2140", "#232a4a", "#1b2140", "#2a3157", "#171c36"];
+  const rings = ["#4a5a96", "#40508a", "#5465a4", "#40508a", "#4a5a96", "#40508a", "#5465a4", "#3a4882"];
   for (let i = 0; i < rings.length; i++) {
     g.beginPath();
     g.arc(512, 512, 512 - i * 62, 0, Math.PI * 2);
@@ -15,7 +15,7 @@ function rugTexture() {
     g.fill();
   }
   // little stars
-  g.fillStyle = "rgba(255,255,255,0.35)";
+  g.fillStyle = "rgba(255,255,255,0.5)";
   for (let i = 0; i < 12; i++) {
     const a = (i / 12) * Math.PI * 2;
     g.beginPath();
@@ -36,14 +36,14 @@ export function Room() {
       {/* The rug IS the play space: same radius as the walls, and a slab of thickness RUG_H whose top face is the physics ground. */}
       <mesh position-y={RUG_H / 2} receiveShadow userData={{ surface: true }}>
         <cylinderGeometry args={[W, W, RUG_H, 96]} />
-        <meshStandardMaterial attach="material-0" color="#141830" roughness={0.95} />
+        <meshStandardMaterial attach="material-0" color="#36427a" roughness={0.95} />
         <meshStandardMaterial attach="material-1" map={rug} roughness={0.95} />
-        <meshStandardMaterial attach="material-2" color="#141830" roughness={0.95} />
+        <meshStandardMaterial attach="material-2" color="#36427a" roughness={0.95} />
       </mesh>
       {/* Low rim so the edge of the space reads clearly */}
       <mesh position-y={RUG_H + 0.14}>
         <cylinderGeometry args={[W + 0.16, W + 0.16, 0.28, 96, 1, true]} />
-        <meshStandardMaterial color="#323a6a" roughness={0.8} side={THREE.DoubleSide} />
+        <meshStandardMaterial color="#6a77b8" roughness={0.8} side={THREE.DoubleSide} />
       </mesh>
       <RigidBody type="fixed" colliders={false} friction={1} restitution={0} collisionGroups={GROUP_GROUND}>
         <CuboidCollider args={[30, 0.5, 30]} position={[0, RUG_H - 0.5, 0]} />

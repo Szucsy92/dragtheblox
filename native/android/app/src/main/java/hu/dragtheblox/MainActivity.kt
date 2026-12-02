@@ -186,7 +186,7 @@ class MainActivity : ComponentActivity() {
         val html = try {
             assets.open("missing.html").bufferedReader().use { it.readText() }
         } catch (_: IOException) {
-            "<html><body style='background:#0e1222;color:#fff'><p>A játékcsomag hiányzik.</p></body></html>"
+            "<html><body style='background:#2c3666;color:#fff'><p>A játékcsomag hiányzik.</p></body></html>"
         }
         web?.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
     }

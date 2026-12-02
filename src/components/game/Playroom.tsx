@@ -3,7 +3,7 @@ import * as THREE from "three";
 import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { Environment, Lightformer, OrbitControls, ContactShadows } from "@react-three/drei";
 import { Physics, useRapier } from "@react-three/rapier";
-import { Trash2, RotateCw } from "lucide-react";
+import { Trash2, RotateCw, Rotate3d } from "lucide-react";
 import {
   BLOCK_SCALE, SELECTABLE_SHAPES, TOY_COLORS, shapeDef, halfExtents, type BlockData, type ShapeKind,
   GRAVITY, ROT_GAIN, ROT_MAX, THROW_MIN, FLICK_SPEED, GESTURE_REF_DIST,
@@ -15,6 +15,7 @@ import { clampArena, computeCarry, overlapsOther, pickBlock, pickSpawn, sweepMov
 import { carryVelocity, gestureVelocity, leanFor, limitAccel, loadAccel, supportedAbove, throwVelocity, type MotionSample } from "@/game/manipulation";
 import { bodies, kinds, poseOf, snapshot, setCarried, setPassenger } from "@/game/registry";
 import { sfx, unlockAudio } from "@/game/audio";
+import { isDoubleTap, orbitStep, TAP_MAX_MS, TAP_MOVE, type Tap } from "@/game/camera-gesture";
 import { Block } from "./Block";
 import { Room } from "./Room";
 import { ShapeIcon } from "./ShapeIcon";
@@ -71,6 +72,8 @@ const curQ = new THREE.Quaternion();
 const tgtQ = new THREE.Quaternion();
 const errQ = new THREE.Quaternion();
 const eul = new THREE.Euler();
+const orbitSph = new THREE.Spherical();
+const orbitOff = new THREE.Vector3();
 const leanQ = new THREE.Quaternion();
 const leanAxis = new THREE.Vector3();
 
@@ -400,6 +403,11 @@ export default function Playroom() {
   const trashEl = useRef<HTMLButtonElement>(null);
   const nextId = useRef(1);
   const probe = useRef<{ camera: THREE.Camera; gl: THREE.WebGLRenderer } | null>(null);
+  /** Double-tap-and-hold camera orbit: the finger that turns the view, the touch that may become the first tap, and that tap. */
+  const camOrbit = useRef<{ pointerId: number; x: number; y: number } | null>(null);
+  const bgTouch = useRef<{ pointerId: number; t: number; x: number; y: number; moved: boolean } | null>(null);
+  const lastTap = useRef<Tap | null>(null);
+  const [orbitAt, setOrbitAt] = useState<{ x: number; y: number } | null>(null);
 
   const clearAll = useCallback(() => {
     drag.current = null;
@@ -576,15 +584,75 @@ export default function Playroom() {
     sfx.pick();
   }, [cancelDrag]);
 
+  /** Stop turning the view with one finger (finger lifted, second finger, lost pointer, tab hidden). */
+  const endOrbit = useCallback(() => {
+    if (!camOrbit.current) return;
+    camOrbit.current = null;
+    orbiting.current = false; // AutoFrame keeps the new angle and any zoom ratio, as after a two-finger turn
+    setOrbitAt(null);
+  }, []);
+
+  /** Turn the camera around the look-at point by a finger movement (same limits as the two-finger rotate). */
+  const orbitBy = useCallback((dx: number, dy: number) => {
+    const cam = probe.current?.camera, ctl = controls.current;
+    if (!cam || !ctl) return;
+    const tgt = ctl.target as THREE.Vector3;
+    orbitOff.copy(cam.position).sub(tgt);
+    orbitSph.setFromVector3(orbitOff);
+    const h = probe.current!.gl.domElement.getBoundingClientRect().height;
+    const r = orbitStep(orbitSph.theta, orbitSph.phi, dx, dy, h);
+    orbitSph.theta = r.theta;
+    orbitSph.phi = r.phi;
+    orbitSph.makeSafe();
+    cam.position.copy(tgt).add(orbitOff.setFromSpherical(orbitSph));
+    cam.lookAt(tgt);
+    ctl.update?.();
+  }, []);
+
   useEffect(() => {
     const down = (e: PointerEvent) => {
       // The rotate button is meant to be pressed with a second finger while carrying.
       if ((e.target as Element | null)?.closest?.("[data-keep-drag]")) return;
       // A second finger (never the primary pointer) hands the view back to the camera. No pointer bookkeeping
       // that could go stale: if an "up" is ever lost, nothing stays stuck.
-      if (e.pointerType === "touch" && !e.isPrimary) cancelDrag();
+      if (e.pointerType === "touch" && !e.isPrimary) {
+        cancelDrag();
+        endOrbit();
+        bgTouch.current = null;
+        lastTap.current = null;
+        return;
+      }
+      // A new primary pointer while still orbiting means the old "up" was lost.
+      if (camOrbit.current && camOrbit.current.pointerId !== e.pointerId) endOrbit();
+      // Only touches on the empty scene count for the double tap (not the tray, not a grabbed block).
+      if (!(e.target instanceof HTMLCanvasElement)) { lastTap.current = null; return; }
+      if (drag.current && drag.current.pointerId === e.pointerId) { lastTap.current = null; return; }
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      const now = performance.now();
+      if (isDoubleTap(lastTap.current, { t: now, x: e.clientX, y: e.clientY })) {
+        // Second tap held down: this finger now turns the camera until it is lifted.
+        lastTap.current = null;
+        bgTouch.current = null;
+        camOrbit.current = { pointerId: e.pointerId, x: e.clientX, y: e.clientY };
+        orbiting.current = true; // the auto framing stands still meanwhile
+        setOrbitAt({ x: e.clientX, y: e.clientY });
+        buzz(6);
+        return;
+      }
+      bgTouch.current = { pointerId: e.pointerId, t: now, x: e.clientX, y: e.clientY, moved: false };
     };
     const move = (e: PointerEvent) => {
+      const o = camOrbit.current;
+      if (o && e.pointerId === o.pointerId) {
+        if (e.pointerType === "mouse" && e.buttons === 0) { endOrbit(); return; }
+        const dx = e.clientX - o.x, dy = e.clientY - o.y;
+        o.x = e.clientX;
+        o.y = e.clientY;
+        orbitBy(dx, dy);
+        return;
+      }
+      const b = bgTouch.current;
+      if (b && e.pointerId === b.pointerId && Math.hypot(e.clientX - b.x, e.clientY - b.y) > TAP_MOVE) b.moved = true;
       const d = drag.current;
       if (!d || e.pointerId !== d.pointerId) return;
       // A mouse button released outside the window sends no "up" here: do not stay stuck to the cursor.
@@ -598,28 +666,43 @@ export default function Playroom() {
       setTrashHot((h) => (h === hot ? h : hot));
     };
     const up = (e: PointerEvent) => {
+      if (camOrbit.current && e.pointerId === camOrbit.current.pointerId) { endOrbit(); return; }
+      const b = bgTouch.current;
+      if (b && e.pointerId === b.pointerId) {
+        bgTouch.current = null;
+        const now = performance.now();
+        // A short, still touch on the empty scene: the first half of a double tap.
+        lastTap.current = !b.moved && now - b.t <= TAP_MAX_MS ? { t: now, x: e.clientX, y: e.clientY } : null;
+      }
       const d = drag.current;
       if (d && e.pointerId === d.pointerId) release(e.clientX, e.clientY);
     };
-    const away = () => cancelDrag();
+    const cancel = (e: PointerEvent) => {
+      if (camOrbit.current && e.pointerId === camOrbit.current.pointerId) endOrbit();
+      if (bgTouch.current?.pointerId === e.pointerId) bgTouch.current = null;
+      lastTap.current = null;
+      const d = drag.current;
+      if (d && e.pointerId === d.pointerId) release(e.clientX, e.clientY);
+    };
+    const away = () => { cancelDrag(); endOrbit(); };
     const hidden = () => {
-      if (document.hidden) cancelDrag();
+      if (document.hidden) { cancelDrag(); endOrbit(); }
     };
     window.addEventListener("pointerdown", down);
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
-    window.addEventListener("pointercancel", up);
+    window.addEventListener("pointercancel", cancel);
     window.addEventListener("blur", away);
     document.addEventListener("visibilitychange", hidden);
     return () => {
       window.removeEventListener("pointerdown", down);
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
-      window.removeEventListener("pointercancel", up);
+      window.removeEventListener("pointercancel", cancel);
       window.removeEventListener("blur", away);
       document.removeEventListener("visibilitychange", hidden);
     };
-  }, [release, overTrash, cancelDrag]);
+  }, [release, overTrash, cancelDrag, endOrbit, orbitBy]);
 
   // Dev-only handle (dropped from the built app): lets a scripted check read the room, drive it and
   // aim the pointer exactly, so the carry/stack flow can be verified instead of assumed.
@@ -685,7 +768,7 @@ export default function Playroom() {
   const nextColor = TOY_COLORS[colorIdx % TOY_COLORS.length]!;
 
   return (
-    <div className="fixed inset-0 select-none overflow-hidden bg-[#0e1222] touch-none" data-scene-ready={ready ? "" : undefined}>
+    <div className="fixed inset-0 select-none overflow-hidden bg-[#2c3666] touch-none" data-scene-ready={ready ? "" : undefined}>
       <Canvas
         shadows
         dpr={[1, 2]}
@@ -693,12 +776,14 @@ export default function Playroom() {
         onCreated={() => setTimeout(() => setReady(true), 300)}
         style={{ position: "absolute", inset: 0 }}
       >
-        <color attach="background" args={["#0e1222"]} />
-        <fog attach="fog" args={["#0e1222", 40, 85]} />
-        <hemisphereLight args={["#cfd8ff", "#3a2f4a", 0.7]} />
+        {/* A brighter, twilight-blue playroom (it used to be near-black navy). */}
+        <color attach="background" args={["#2c3666"]} />
+        <fog attach="fog" args={["#2c3666", 55, 110]} />
+        <hemisphereLight args={["#e6ebff", "#5b4f72", 1.05]} />
+        <ambientLight intensity={0.18} color="#fff4e6" />
         <directionalLight
           position={[6, 12, 5]}
-          intensity={1.8}
+          intensity={2.1}
           castShadow
           shadow-mapSize={[2048, 2048]}
           shadow-camera-left={-(PLAY_AREA + 1)}
@@ -708,9 +793,9 @@ export default function Playroom() {
           shadow-bias={-0.0004}
         />
         <Environment resolution={128}>
-          <Lightformer intensity={2} position={[0, 6, 0]} scale={[10, 10, 1]} rotation-x={Math.PI / 2} />
-          <Lightformer intensity={1.2} color="#ffd9a0" position={[-6, 2, -2]} rotation-y={Math.PI / 2} scale={[20, 2, 1]} />
-          <Lightformer intensity={1} color="#a8d8ff" position={[6, 2, 2]} rotation-y={-Math.PI / 2} scale={[20, 2, 1]} />
+          <Lightformer intensity={2.4} position={[0, 6, 0]} scale={[10, 10, 1]} rotation-x={Math.PI / 2} />
+          <Lightformer intensity={1.4} color="#ffd9a0" position={[-6, 2, -2]} rotation-y={Math.PI / 2} scale={[20, 2, 1]} />
+          <Lightformer intensity={1.2} color="#a8d8ff" position={[6, 2, 2]} rotation-y={-Math.PI / 2} scale={[20, 2, 1]} />
         </Environment>
         <Suspense fallback={null}>
           <Physics gravity={[0, -GRAVITY, 0]} timeStep={1 / 120}>
@@ -721,7 +806,7 @@ export default function Playroom() {
             ))}
           </Physics>
         </Suspense>
-        <ContactShadows position={[0, RUG_H + 0.004, 0]} opacity={0.55} scale={(PLAY_AREA + 1) * 2} blur={2.5} far={4} />
+        <ContactShadows position={[0, RUG_H + 0.004, 0]} opacity={0.5} scale={(PLAY_AREA + 1) * 2} blur={2.5} far={4} />
         <DragController drag={drag} onAbort={cancelDrag} />
         <CamProbe probe={probe} />
         <Keeper />
@@ -748,7 +833,7 @@ export default function Playroom() {
       {/* Carry actions: only visible while a block is being dragged, small and quiet */}
       <div
         className="pointer-events-none absolute inset-x-0 flex items-end justify-between px-4"
-        style={{ bottom: "calc(env(safe-area-inset-bottom) + 136px)" }}
+        style={{ bottom: "calc(env(safe-area-inset-bottom) + 100px)" }}
       >
         <button
           data-keep-drag
@@ -779,15 +864,25 @@ export default function Playroom() {
         </button>
       </div>
 
+      {/* Feedback while one finger turns the camera (double tap, hold, drag). */}
+      {orbitAt && (
+        <div
+          className="pointer-events-none absolute flex h-16 w-16 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 border-white/60 bg-white/15 text-white/90 backdrop-blur-sm"
+          style={{ left: orbitAt.x, top: orbitAt.y - 56 }}
+        >
+          <Rotate3d className="h-8 w-8" />
+        </div>
+      )}
+
       {blocks.length === 0 && (
         <div className="pointer-events-none absolute inset-x-0 top-1/3 text-center font-display text-xl font-bold text-white/80 drop-shadow">
           Koppints egy elemre lent!
         </div>
       )}
 
-      {/* One scrollable row; tightly framed previews stay within the tray height. */}
-      <div className="absolute inset-x-0 bottom-0 px-2" style={{ paddingBottom: "calc(env(safe-area-inset-bottom) + 8px)" }}>
-        <div role="group" aria-label="Építőelemek" className="mx-auto flex max-w-xl touch-pan-x gap-1 overflow-x-auto overscroll-x-contain rounded-2xl bg-card/85 p-1.5 shadow-toy backdrop-blur">
+      {/* One slim, scrollable row (kept low and see-through so the playroom has room on screen). */}
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 px-3" style={{ paddingBottom: "calc(env(safe-area-inset-bottom) + 6px)" }}>
+        <div role="group" aria-label="Építőelemek" className="pointer-events-auto mx-auto flex w-fit max-w-full touch-pan-x gap-0.5 overflow-x-auto overscroll-x-contain rounded-2xl bg-card/55 px-1 py-0.5 shadow-toy backdrop-blur-md">
           {SELECTABLE_SHAPES.map((s) => (
             <Button
               key={s.kind}
@@ -795,7 +890,7 @@ export default function Playroom() {
               onClick={() => spawn(s.kind)}
               aria-label={s.label}
               title={s.label}
-              className="h-[104px] w-[104px] shrink-0 rounded-none p-0 transition-transform hover:bg-transparent active:scale-90 [&_svg]:size-[104px]"
+              className="h-[76px] w-[76px] shrink-0 rounded-none p-0 transition-transform hover:bg-transparent active:scale-90 [&_svg]:size-[76px]"
             >
               <ShapeIcon kind={s.kind} color={nextColor} className="h-full w-full" />
             </Button>
