@@ -1,30 +1,20 @@
-name: Android APK (aláírt, kiosk)
+name: Kockavár build
 
-# A játékot önálló, offline csomagként építi (native-web/ + vite.native.config.ts), beágyazza a native/android
-# (Kotlin WebView-héj) projektbe, és aláírt Release APK-t publikál GitHub Release-ként. A játékhoz nem kell internet.
-# Az alkalmazás a Release-ből frissül (felugró ablakkal), lásd native/README.md.
-# Játék- vagy forrásmódosítás után: Actions → Run workflow (a src/** módosítása nem indítja magától).
-#
-# Az aláírókulcs egyszer készül el, kézi titok (secret) nélkül: az első futás RSA-4096 kulcsot generál, és
-# AES-256-CBC/PBKDF2 titkosítva a `signing` ágra menti a jelszavával együtt; a későbbi build-ek onnan töltik vissza.
-# FIGYELEM: a jelszó a `signing` ágon van, ezért a kulcs védelme a tároló hozzáférési jogain múlik.
-# A `signing` ágat soha ne töröld és ne írd felül: más kulccsal aláírt APK nem frissítheti a telepített appot.
+# Minden main-re érkező commit után (vagy kézzel) a játékot offline csomagként beágyazza, aláírt APK-t épít,
+# és kiadást készít belőle (az app innen frissít, felugró ablakkal).
+# Az aláírókulcs az első futáskor készül, titkosítva a `signing` ágra kerül; ezt az ágat ne töröld.
 on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths:
-      - "native/**"
-      - "native-web/**"
-      - "vite.native.config.ts"
-      - ".github/workflows/android-build.yml"
+    paths-ignore:
+      - "**.md"
 
 permissions:
   contents: read
 
-# Egyszerre csak egy futás: a kulcs létrehozása nem versenghet saját magával.
 concurrency:
-  group: android-build
+  group: build
   cancel-in-progress: false
 
 jobs:
@@ -45,7 +35,7 @@ jobs:
     needs: stamp
     runs-on: ubuntu-latest
     permissions:
-      contents: write # a signing ág létrehozásához (csak az első futásnál ír)
+      contents: write
     env:
       APP_VERSION_NAME: ${{ needs.stamp.outputs.version }}
       APP_VERSION_CODE: ${{ needs.stamp.outputs.code }}
@@ -53,7 +43,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Forráshiba-ellenőrzés (literális \n a Kotlin-kódban)
+      - name: Forrás ellenőrzése
         run: |
           if grep -rnF '\n' --include=*.kt native | grep -vE '"[^"]*\\n[^"]*"'; then
             echo "::error::Literális \\n szekvencia a forrásban (sortörés helyett)."; exit 1
@@ -64,15 +54,13 @@ jobs:
           distribution: temurin
           java-version: 21
 
-      # Nincs gradlew a repóban, ezért a Gradle-t az action telepíti (AGP 8.9.2 ≥ Gradle 8.11.1).
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.13"
 
-      # A játék offline csomagja: nincs SSR, nincs router, nincs hálózat. Ez kerül az APK-ba (assets/www).
       - uses: oven-sh/setup-bun@v2
 
-      - name: Játék beágyazása (offline csomag)
+      - name: Játék beágyazása
         run: |
           set -euo pipefail
           bun install --frozen-lockfile
@@ -81,13 +69,13 @@ jobs:
           WWW=native/android/app/src/main/assets/www
           rm -rf "$WWW"; mkdir -p "$WWW"
           cp -R dist-native/. "$WWW"/
-          echo "Beágyazva: dist-native → $WWW ($(du -sh "$WWW" | cut -f1))"
+          echo "Beágyazva ($(du -sh "$WWW" | cut -f1))"
           # Offline-ellenőrzés: a csomag nem hivatkozhat külső címre (betűtípus, CDN, analitika).
           if grep -rEl 'https?://(fonts\.googleapis|fonts\.gstatic|cdn\.|unpkg|cdnjs)' "$WWW" >/dev/null 2>&1; then
             echo "::warning::A csomag külső címre hivatkozik; az app tiltja a külső kéréseket, de nézd át: grep -r 'https://' dist-native"
           fi
 
-      - name: Aláírókulcs létrehozása vagy visszatöltése a signing ágról
+      - name: Aláírókulcs
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -96,7 +84,7 @@ jobs:
           ENC_FILE="$RUNNER_TEMP/dragtheblox.keystore.enc"
 
           if git ls-remote --exit-code --heads origin signing >/dev/null 2>&1; then
-            echo "Meglévő signing ág megtalálva; a korábbi kulcsot töltöm vissza."
+            echo "Meglévő kulcs visszatöltése."
             git fetch --depth=1 origin signing
             KS_PASS="$(git show FETCH_HEAD:keystore.pass)"
             echo "::add-mask::$KS_PASS"
@@ -113,7 +101,7 @@ jobs:
               exit 1
             fi
           else
-            echo "Nincs signing ág; egyszeri RSA-4096 kulcsot hozok létre."
+            echo "Új kulcs készül."
             KS_PASS="$(openssl rand -hex 32)"
             echo "::add-mask::$KS_PASS"
             export KS_PASS
@@ -136,7 +124,7 @@ jobs:
               git push -q "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" signing
             )
             rm -rf "$SIGN_DIR"
-            echo "::notice::Az új aláírókulcs elkészült és a signing ágra került."
+            echo "::notice::Új aláírókulcs a signing ágon."
           fi
 
           chmod 600 "$KS_FILE"
@@ -146,9 +134,8 @@ jobs:
             echo "ANDROID_KEY_ALIAS=dragtheblox"
           } >> "$GITHUB_ENV"
           keytool -list -keystore "$KS_FILE" -storepass "$KS_PASS" -alias dragtheblox >/dev/null
-          echo "Az aláírókulcs készen áll."
 
-      - name: Android release APK
+      - name: Android APK
         run: |
           set -euo pipefail
           gradle -p native/android assembleRelease --no-daemon
@@ -159,7 +146,7 @@ jobs:
           APKSIGNER=$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" -name apksigner | sort -V | tail -n1)
           "$APKSIGNER" verify --verbose "out/kockavar-${BUILD_STAMP}.apk"
 
-      - name: Kulcs törlése a futtatóról
+      - name: Kulcs törlése
         if: always()
         run: rm -f "$RUNNER_TEMP/dragtheblox.keystore" "$RUNNER_TEMP/dragtheblox.keystore.enc"
 
@@ -182,12 +169,11 @@ jobs:
           merge-multiple: true
       - uses: softprops/action-gh-release@v2
         with:
-          # A címke végi futásszám egyben az APK versionCode-ja: az app ezzel dönti el, hogy van-e újabb kiadás.
-          tag_name: native-${{ needs.stamp.outputs.stamp }}-${{ needs.stamp.outputs.code }}
+          # A címke végi szám az APK versionCode-ja: az app ezzel hasonlít.
+          tag_name: build-${{ needs.stamp.outputs.stamp }}-${{ needs.stamp.outputs.code }}
           name: Kockavár ${{ needs.stamp.outputs.version }}
           prerelease: false
           make_latest: true
           body: |
-            Kockavár Android · ${{ needs.stamp.outputs.version }} (#${{ needs.stamp.outputs.code }})
-            Aláírt Release APK. Az app az újabb kiadást felugró ablakban ajánlja fel (azonos kulccsal aláírva, ezért felülírja a régit).
+            ${{ needs.stamp.outputs.version }} (#${{ needs.stamp.outputs.code }}) · aláírt APK, az app magától frissít.
           files: out/*

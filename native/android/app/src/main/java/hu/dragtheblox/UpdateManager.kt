@@ -14,7 +14,7 @@ import java.net.URL
 data class UpdateInfo(val versionCode: Long, val versionName: String, val apkUrl: String, val size: Long)
 
 /**
- * Frissítés a GitHub Releases-ről. A CI a kiadás címkéjét `native-<dátum>-<futásszám>` formában készíti,
+ * Frissítés a GitHub Releases-ről. A CI a kiadás címkéjét `build-<dátum>-<futásszám>` formában készíti,
  * a futásszám egyben az APK versionCode-ja, így a telepített verzió ezzel hasonlítható össze.
  * A repó neve a buildkor a GITHUB_REPOSITORY változóból kerül a BuildConfig-ba (helyi buildnél üres: nincs ellenőrzés).
  */
