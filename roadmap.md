@@ -1,9 +1,11 @@
 # Roadmap
+- [ ] On a device: shoot the ball at towers of 1-8 blocks with slow and fast flicks; tune `BALL_SHOT_MIN`, `BALL_SHOT_GAIN`, `BALL_SPEED_MAX`, `BALL_DENSITY`, `BALL_AIM_CONE`. Check that the outlines and the bigger blocks (`BLOCK_SCALE` 2.4, arena 14) still build and frame well.
 - [ ] On a device: check the double-tap-hold-drag camera orbit (no accidental orbit when quickly re-grabbing a block), the brighter scene and the slimmer tray.
 - [ ] Re-check on a device that a normal drag puts a cube on another one at every camera distance, and tune `THROW_MIN` / `FLICK_SPEED` (10 / 20) and `FRAME_MIN_BLOCK_FRACTION` (0.16) if throws or the zoom feel off.
 - [ ] Tower stability and carry feel (stable rest spot, no drop, path-clipped carrying, careful tower carrying, solver iterations, camera framing, in-view spawn): the logic is unit-tested, the physics feel is not: play-test tall towers and a slow tower drag on a device and tune `SAFE_EDGE`, `LOAD_ACCEL`, `FRAME_MIN_SPAN`, `numSolverIterations`.
 - [ ] Android offline kiosk app (`native/android`): run the workflow once, then verify on a real device that the bundled game runs without internet, kiosk pinning, the update dialog and the signing branch. The Kotlin sources, the offline web build and the workflows were written without compiling or running them.
 - [ ] Enlarge the actual blocks by 25%, remove hemisphere and cone from the tray, and verify selection and physics.
+- [x] Ball as a cannonball (flick to shoot, speed from the flick, aim help, heavy ball), bigger outlined blocks, more camera room (zoom out to 64, wider tilt), no orbit indicator.
 - [x] Brighter, roomier playroom (lighter colours and light, wider framing, slimmer see-through tray) and double-tap-hold-drag camera orbit.
 - [x] Double the tray previews in one horizontally scrollable row, retaining the original dimensional drawings without individual cards; verify touch selection.
 - [x] Precise but soft fits (centre / flush edge / grid, neighbour contact with edge alignment) and livelier carrying (lean into the motion, natural slide on release, haptic tick when the magnet clicks in).

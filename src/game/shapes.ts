@@ -21,7 +21,7 @@ export interface ShapeDef {
 }
 
 /** Edge length of the basic cube in world units. The old toys were 1.18. */
-export const BLOCK_SCALE = 2.125;
+export const BLOCK_SCALE = 2.4;
 /** How much bigger than the old toys: gravity and speeds scale with it so the motion feels the same. */
 const SIZE_RATIO = BLOCK_SCALE / 1.18;
 
@@ -32,7 +32,7 @@ export const SHAPES: ShapeDef[] = [
   { kind: "arch", label: "Boltív", half: [1, 0.6, 0.5], flatTop: true, round: false },
   { kind: "roof", label: "Tető", half: [1, 0.4, 0.5], flatTop: false, round: false },
   { kind: "cone", label: "Kúp", half: [0.5, 0.5, 0.5], flatTop: false, round: true },
-  { kind: "sphere", label: "Gömb", half: [0.5, 0.5, 0.5], flatTop: false, round: true },
+  { kind: "sphere", label: "Golyó", half: [0.5, 0.5, 0.5], flatTop: false, round: true },
   { kind: "half", label: "Félgömb", half: [0.6, 0.3, 0.6], flatTop: false, round: true },
 ];
 
@@ -75,7 +75,7 @@ export const GROUP_PASSENGER = 0x00090007; // blocks riding on the carried block
 export const GROUP_GROUND = 0x0004ffff; // rug and walls: collide with everything
 
 // ---- World ----
-export const PLAY_AREA = 12.4; // twice the original 6.2 radius
+export const PLAY_AREA = 14; // grew with the blocks (12.4 at BLOCK_SCALE 2.125)
 /** The rug has real thickness: this is the height of the walkable ground, visuals and physics agree. */
 export const RUG_H = 0.05;
 /** Carried blocks are kept at least this far inside the rim (the wall colliders' inner face is exactly PLAY_AREA). */
@@ -111,13 +111,13 @@ export const REST_GAP = 0.004;
 export const LOAD_ACCEL = 0.6;
 
 // ---- Camera ----
-export const CAMERA_HOME: [number, number, number] = [10.5, 20, 18]; // ~40° above the rug: aiming stays accurate
+export const CAMERA_HOME: [number, number, number] = [12, 23, 20.5]; // ~40° above the rug: aiming stays accurate
 export const CAMERA_TARGET: [number, number, number] = [0, 1.5, 0];
 export const CAMERA_FOV = 45;
-export const CAMERA_MAX_POLAR = 1.2; // rad from straight down: never a near-horizontal view (the finger ray gets useless)
-export const CAMERA_MIN_POLAR = 0.3;
+export const CAMERA_MAX_POLAR = 1.3; // rad from straight down: never a near-horizontal view (the finger ray gets useless)
+export const CAMERA_MIN_POLAR = 0.15;
 /** Framing: the view always covers at least this wide a stretch of rug (a few blocks are seen big), plus the padding. */
-export const FRAME_MIN_SPAN = 8;
+export const FRAME_MIN_SPAN = 8.4;
 export const FRAME_PAD = 1.8;
 /** A cube is never framed smaller than this fraction of the screen width: scattered blocks may run off screen rather than shrink the building. */
 export const FRAME_MIN_BLOCK_FRACTION = 0.16;
@@ -126,7 +126,7 @@ export const FRAME_HEADROOM = 1.3;
 /** Finger speed is judged at this camera distance (the default view): zoomed out, the same finger speed is not a "flick". */
 export const GESTURE_REF_DIST = 28;
 export const FRAME_DIST_MIN = 10;
-export const FRAME_DIST_MAX = 48;
+export const FRAME_DIST_MAX = 64;
 
 // ---- Smart building ----
 /** Fraction of the carried block's footprint that must be over another block to count as "on top of it". */
@@ -152,3 +152,18 @@ export const TILT_PER_SPEED = 0.025; // rad per u/s
 export const TILT_MAX = 0.22; // rad (about 12°)
 /** Fraction of the carry velocity a released (not magnet-locked) block keeps: a natural little slide. */
 export const RELEASE_KEEP = 0.35;
+
+// ---- Ball (cannonball) ----
+/** The ball is heavier than a block of its size: it knocks a tower apart instead of bouncing off it. */
+export const BALL_DENSITY = 3;
+export const BALL_RESTITUTION = 0.15;
+/** Normalised finger speed (see THROW_MIN) above which a released ball is SHOT; slower, it is just put down. */
+export const BALL_SHOT_MIN = 6;
+/** Shot speed = finger speed x BALL_SHOT_GAIN, kept within [BALL_SPEED_MIN, BALL_SPEED_MAX] (world u/s): flick harder, hit harder. */
+export const BALL_SHOT_GAIN = 1.5;
+export const BALL_SPEED_MIN = 12;
+export const BALL_SPEED_MAX = 50;
+/** Aim help: a block within this angle (rad) of the flick direction is the target; the ball flies straight at it. */
+export const BALL_AIM_CONE = 0.38;
+/** The ball is aimed at this fraction of the target tower's height (low enough to knock the base, high enough to topple it). */
+export const BALL_AIM_HEIGHT = 0.4;

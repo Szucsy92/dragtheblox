@@ -3,6 +3,7 @@
     "src/**/*.ts",
     "src/**/*.tsx",
     "vite.config.ts",
+    "vitest.config.ts",
     "eslint.config.js"
   ],
   "compilerOptions": {
@@ -10,7 +11,7 @@
     "jsx": "react-jsx",
     "module": "ESNext",
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
-    "types": ["vite/client"],
+    "types": ["vite/client", "vitest/globals"],
 
     "moduleResolution": "Bundler",
     "allowImportingTsExtensions": true,

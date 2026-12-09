@@ -10,7 +10,9 @@
     "build:native": "vite build --config vite.native.config.ts",
     "preview": "vite preview",
     "lint": "eslint .",
-    "format": "prettier --write ."
+    "format": "prettier --write .",
+    "test": "vitest run",
+    "test:watch": "vitest"
   },
   "overrides": {
     "rolldown": "1.2.1"

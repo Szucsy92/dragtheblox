@@ -38,9 +38,10 @@ felugró ablakos frissítés a GitHub Releases-ről (ez az egyetlen, nem kötele
    aláírt APK-ra frissülhet. *Figyelem:* a jelszó is a `signing` ágon van, a kulcs védelme tehát a tároló hozzáférési jogain
    múlik. Nyilvános tárolóban az ág is olvasható (a frissítéshez a kiadásoknak nyilvánosnak kell lenniük), ezért a kulcs
    nem tekinthető titoknak: a telepített app védelmét a kiadások feletti írási jog adja.
-2. **Build:** minden `main`-re érkező commit után magától indul (csak `.md` módosítás nem indítja), kézzel:
-   Actions → **Kockavár build** → *Run workflow*.
-   Eredmény: GitHub Release `build-<dátum>-<futásszám>` címkével és `kockavar-<dátum>.apk` melléklettel,
+2. **Build:** Actions → **Android APK (aláírt, kiosk)** → *Run workflow*. Automatikusan indul, ha a `native/**`,
+   a `native-web/**` vagy a `vite.native.config.ts` változik `main`-en. **A játék módosítása (`src/**`) nem indítja
+   magától**, hogy ne készüljön kiadás minden szerkesztésre; változtatás után futtasd kézzel.
+   Eredmény: GitHub Release `native-<dátum>-<futásszám>` címkével és `kockavar-<dátum>.apk` melléklettel,
    minden kiadás aláírt (a build `apksigner`-rel ellenőrzi). A repónak **nyilvánosnak** kell lennie, hogy az app
    hitelesítés nélkül lássa a kiadást.
 

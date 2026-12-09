@@ -3,12 +3,13 @@ import * as THREE from "three";
 import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { Environment, Lightformer, OrbitControls, ContactShadows } from "@react-three/drei";
 import { Physics, useRapier } from "@react-three/rapier";
-import { Trash2, RotateCw, Rotate3d } from "lucide-react";
+import { Trash2, RotateCw } from "lucide-react";
 import {
   BLOCK_SCALE, SELECTABLE_SHAPES, TOY_COLORS, shapeDef, halfExtents, type BlockData, type ShapeKind,
   GRAVITY, ROT_GAIN, ROT_MAX, THROW_MIN, FLICK_SPEED, GESTURE_REF_DIST,
   RUG_H, DRAG_LIFT, PLAY_AREA, RELEASE_KEEP, REST_GAP,
   CAMERA_HOME, CAMERA_TARGET, CAMERA_FOV, CAMERA_MAX_POLAR, CAMERA_MIN_POLAR, FRAME_DIST_MAX,
+  BALL_SPEED_MAX, BALL_SPEED_MIN,
 } from "@/game/shapes";
 import { frameFor, type FrameBox } from "@/game/framing";
 import { clampArena, computeCarry, overlapsOther, pickBlock, pickSpawn, sweepMove, worldHalf, HALF_PI, type SpawnOptions } from "@/game/placement";
@@ -16,6 +17,7 @@ import { carryVelocity, gestureVelocity, leanFor, limitAccel, loadAccel, support
 import { bodies, kinds, poseOf, snapshot, setCarried, setPassenger } from "@/game/registry";
 import { sfx, unlockAudio } from "@/game/audio";
 import { isDoubleTap, orbitStep, TAP_MAX_MS, TAP_MOVE, type Tap } from "@/game/camera-gesture";
+import { ballShot } from "@/game/projectile";
 import { Block } from "./Block";
 import { Room } from "./Room";
 import { ShapeIcon } from "./ShapeIcon";
@@ -145,7 +147,9 @@ function DragController({ drag, onAbort }: { drag: React.MutableRefObject<DragSt
     }
     const gesture = gestureVelocity(d.samples, now);
     // A flick means a throw is coming: the assistant steps aside so the block can be thrown AT a tower.
-    const flick = Math.hypot(gesture.x, gesture.z) * d.gscale >= FLICK_SPEED;
+    // The ball is a cannonball, not a building block: it is carried low and never lifted onto a tower.
+    const ball = kind === "sphere";
+    const flick = ball || Math.hypot(gesture.x, gesture.z) * d.gscale >= FLICK_SPEED;
     const pick = moved && !flick
       ? pickBlock(o.x, o.y, o.z, dir.x, dir.y, dir.z, others, t.y, hit ? hit.distanceTo(o) : Infinity, BLOCK_SCALE * 0.3)
       : null;
@@ -407,7 +411,6 @@ export default function Playroom() {
   const camOrbit = useRef<{ pointerId: number; x: number; y: number } | null>(null);
   const bgTouch = useRef<{ pointerId: number; t: number; x: number; y: number; moved: boolean } | null>(null);
   const lastTap = useRef<Tap | null>(null);
-  const [orbitAt, setOrbitAt] = useState<{ x: number; y: number } | null>(null);
 
   const clearAll = useCallback(() => {
     drag.current = null;
@@ -473,8 +476,30 @@ export default function Playroom() {
     }
     if (body) {
       endCarry(d);
+      const gv = gestureVelocity(d.samples, performance.now());
+      // The ball: a flick towards a tower shoots it there; the faster the flick, the faster it flies.
+      if (kinds.get(d.id) === "sphere") {
+        const t0 = body.translation();
+        const shot = ballShot(
+          { x: t0.x, y: t0.y, z: t0.z },
+          { x: gv.x * d.gscale, z: gv.z * d.gscale },
+          snapshot(d.id).filter((o) => !d.load.includes(o.id)),
+          halfExtents("sphere")[1],
+        );
+        if (shot) {
+          body.setLinvel(shot.v, true);
+          const r = halfExtents("sphere")[1];
+          body.setAngvel({ x: shot.v.z / r, y: 0, z: -shot.v.x / r }, true); // rolling spin
+          const sp = Math.hypot(shot.v.x, shot.v.z);
+          sfx.shoot((sp - BALL_SPEED_MIN) / (BALL_SPEED_MAX - BALL_SPEED_MIN));
+          buzz(12);
+          // the blocks may be asleep: make sure the whole castle reacts at once
+          for (const b of Array.from(bodies.values())) { try { b.wakeUp(); } catch { /* freed */ } }
+          return;
+        }
+      }
       // Over a tower only a hard flick throws; on the floor a smaller gesture does.
-      const v = throwVelocity(gestureVelocity(d.samples, performance.now()), (d.sticky !== null ? FLICK_SPEED : THROW_MIN) / Math.max(0.2, d.gscale));
+      const v = throwVelocity(gv, (d.sticky !== null ? FLICK_SPEED : THROW_MIN) / Math.max(0.2, d.gscale));
       if (v) {
         body.setLinvel(v, true);
         body.setAngvel({ x: v.z * 0.3, y: 0, z: -v.x * 0.3 }, true);
@@ -589,7 +614,6 @@ export default function Playroom() {
     if (!camOrbit.current) return;
     camOrbit.current = null;
     orbiting.current = false; // AutoFrame keeps the new angle and any zoom ratio, as after a two-finger turn
-    setOrbitAt(null);
   }, []);
 
   /** Turn the camera around the look-at point by a finger movement (same limits as the two-finger rotate). */
@@ -635,7 +659,6 @@ export default function Playroom() {
         bgTouch.current = null;
         camOrbit.current = { pointerId: e.pointerId, x: e.clientX, y: e.clientY };
         orbiting.current = true; // the auto framing stands still meanwhile
-        setOrbitAt({ x: e.clientX, y: e.clientY });
         buzz(6);
         return;
       }
@@ -778,7 +801,7 @@ export default function Playroom() {
       >
         {/* A brighter, twilight-blue playroom (it used to be near-black navy). */}
         <color attach="background" args={["#2c3666"]} />
-        <fog attach="fog" args={["#2c3666", 55, 110]} />
+        <fog attach="fog" args={["#2c3666", 70, 140]} />
         <hemisphereLight args={["#e6ebff", "#5b4f72", 1.05]} />
         <ambientLight intensity={0.18} color="#fff4e6" />
         <directionalLight
@@ -821,8 +844,8 @@ export default function Playroom() {
           enableZoom
           rotateSpeed={0.75}
           zoomSpeed={0.8}
-          minDistance={5}
-          maxDistance={48}
+          minDistance={6}
+          maxDistance={FRAME_DIST_MAX}
           minPolarAngle={CAMERA_MIN_POLAR}
           maxPolarAngle={CAMERA_MAX_POLAR}
           mouseButtons={{ LEFT: undefined as any, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE }}
@@ -863,16 +886,6 @@ export default function Playroom() {
           <Trash2 className="h-6 w-6" />
         </button>
       </div>
-
-      {/* Feedback while one finger turns the camera (double tap, hold, drag). */}
-      {orbitAt && (
-        <div
-          className="pointer-events-none absolute flex h-16 w-16 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 border-white/60 bg-white/15 text-white/90 backdrop-blur-sm"
-          style={{ left: orbitAt.x, top: orbitAt.y - 56 }}
-        >
-          <Rotate3d className="h-8 w-8" />
-        </div>
-      )}
 
       {blocks.length === 0 && (
         <div className="pointer-events-none absolute inset-x-0 top-1/3 text-center font-display text-xl font-bold text-white/80 drop-shadow">

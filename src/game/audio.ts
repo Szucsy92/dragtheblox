@@ -80,4 +80,10 @@ export const sfx = {
     noise(0.2, 0.3, 900);
   },
   click: () => tone(900, 0.04, 0.1, "sine"),
+  /** The ball is shot: a whoosh, louder and higher for a harder flick (strength 0..1). */
+  shoot: (strength: number) => {
+    const k = Math.min(1, Math.max(0, strength));
+    tone(260 + 340 * k, 0.16 + 0.1 * k, 0.12 + 0.12 * k, "triangle", 420 + 400 * k);
+    noise(0.12 + 0.1 * k, 0.08 + 0.14 * k, 1400 + 1600 * k);
+  },
 };

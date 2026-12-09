@@ -1,9 +1,9 @@
 import { memo, useMemo, useRef } from "react";
 import * as THREE from "three";
-import { RoundedBox } from "@react-three/drei";
+import { Outlines, RoundedBox } from "@react-three/drei";
 import { RigidBody, CuboidCollider, BallCollider, ConvexHullCollider, type RapierRigidBody } from "@react-three/rapier";
 import type { ThreeEvent } from "@react-three/fiber";
-import { BLOCK_SCALE as S, GROUP_BLOCK, type BlockData } from "@/game/shapes";
+import { BALL_DENSITY, BALL_RESTITUTION, BLOCK_SCALE as S, GROUP_BLOCK, type BlockData } from "@/game/shapes";
 import { bodies, kinds } from "@/game/registry";
 import { impactStrength } from "@/game/impact";
 import { knock } from "@/game/audio";
@@ -103,18 +103,32 @@ export const Block = memo(function Block({ data, onGrab, active }: Props) {
     if (kind === "arch") return archGeometry();
     if (kind === "roof") return roofGeometry();
     if (kind === "half") return halfGeometry();
+    if (kind === "cylinder") return new THREE.CylinderGeometry(0.5 * S, 0.5 * S, S, 32);
+    if (kind === "cone") return new THREE.ConeGeometry(0.5 * S, S, 32);
     return null;
   }, [kind]);
+  // Convex hull of exactly the visual geometry. Built by hand (not `colliders="hull"`), because the automatic hull
+  // would also wrap the outline mesh and give the block a second collider.
+  const hull = useMemo(() => {
+    if (!geo || kind === "arch") return null;
+    return new Float32Array(geo.getAttribute("position").array as ArrayLike<number>);
+  }, [geo, kind]);
   const arch = useMemo(() => (kind === "arch" ? archColliderParts() : null), [kind]);
 
+  // A thin darker rim around every block (white while it is held): neighbouring blocks of the same colour stay
+  // easy to tell apart, and the shape reads clearly from far away.
+  const rim = useMemo(() => "#" + new THREE.Color(color).multiplyScalar(0.42).getHexString(), [color]);
   const mat = (
-    <meshStandardMaterial
-      color={color}
-      roughness={0.32}
-      metalness={0.02}
-      emissive={color}
-      emissiveIntensity={active ? 0.35 : 0}
-    />
+    <>
+      <meshStandardMaterial
+        color={color}
+        roughness={0.35}
+        metalness={0.02}
+        emissive={color}
+        emissiveIntensity={active ? 0.35 : 0.06}
+      />
+      <Outlines thickness={active ? 0.09 : 0.045} color={active ? "#ffffff" : rim} />
+    </>
   );
   const common = {
     castShadow: true,
@@ -124,7 +138,6 @@ export const Block = memo(function Block({ data, onGrab, active }: Props) {
   };
 
   let mesh: React.ReactNode;
-  let colliders: "hull" | false = false;
   let manual: React.ReactNode = null;
   switch (kind) {
     case "cube":
@@ -135,17 +148,10 @@ export const Block = memo(function Block({ data, onGrab, active }: Props) {
       mesh = <RoundedBox args={[2 * S, S, S]} radius={0.07 * S} smoothness={3} {...common}>{mat}</RoundedBox>;
       manual = <CuboidCollider args={[S, 0.5 * S, 0.5 * S]} />;
       break;
-    case "cylinder":
-      mesh = <mesh {...common}><cylinderGeometry args={[0.5 * S, 0.5 * S, S, 32]} />{mat}</mesh>;
-      colliders = "hull";
-      break;
-    case "cone":
-      mesh = <mesh {...common}><coneGeometry args={[0.5 * S, S, 32]} />{mat}</mesh>;
-      colliders = "hull";
-      break;
     case "sphere":
       mesh = <mesh {...common}><sphereGeometry args={[0.5 * S, 32, 24]} />{mat}</mesh>;
-      manual = <BallCollider args={[0.5 * S]} />;
+      // heavy, a little bouncy: a cannonball that knocks towers apart
+      manual = <BallCollider args={[0.5 * S]} density={BALL_DENSITY} restitution={BALL_RESTITUTION} />;
       break;
     case "arch":
       mesh = <mesh geometry={geo!} {...common}>{mat}</mesh>;
@@ -157,9 +163,9 @@ export const Block = memo(function Block({ data, onGrab, active }: Props) {
         </>
       );
       break;
-    default: // roof, half: hull of the exact visual geometry
+    default: // cylinder, cone, roof, half: hull of the exact visual geometry
       mesh = <mesh geometry={geo!} {...common}>{mat}</mesh>;
-      colliders = "hull";
+      manual = <ConvexHullCollider args={[hull!]} />;
   }
 
   return (
@@ -171,12 +177,12 @@ export const Block = memo(function Block({ data, onGrab, active }: Props) {
       }}
       position={data.spawn}
       ccd
-      colliders={colliders}
+      colliders={false}
       friction={1}
       restitution={0}
       collisionGroups={GROUP_BLOCK}
       linearDamping={0.1}
-      angularDamping={0.8}
+      angularDamping={kind === "sphere" ? 0.35 : 0.8}
       onContactForce={(p) => {
         // Force per mass, and only a sudden jump counts: heavy blocks / tall stacks resting steadily stay quiet.
         const m = ref.current?.mass() ?? 1;
