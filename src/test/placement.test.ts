@@ -263,3 +263,40 @@ describe("spawning in view", () => {
     expect(Math.hypot(x, z)).toBeLessThan(PLAY_AREA);
   });
 });
+
+describe("precise fits high up on a tower", () => {
+  const tower = (n: number) => Array.from({ length: n }, (_, i) => cubeAt(i + 1, 0, RUG_H + (i + 0.5) * S, 0));
+  const hover = (n: number) => RUG_H + n * S + 0.5 * S + HOVER_GAP;
+
+  it("a finger on the SIDE of the top cube aims at its centre, not at the edge of its top", () => {
+    const t = tower(5);
+    // a flat view: the ray comes in almost level and enters the top cube through its front face
+    const dir = [0, -0.25, -1];
+    const l = Math.hypot(...dir);
+    const top = t[4]!;
+    const p = pickBlock(0.2 * S, top.y + 0.2 * S + 0.25 * 10 * S, 10 * S, dir[0]! / l, dir[1]! / l, dir[2]! / l, t, 99);
+    expect(p?.id).toBe(5);
+    expect(p!.z).toBeCloseTo(0, 6); // across the face: the centre
+    expect(p!.x).toBeCloseTo(0.2 * S, 6); // along the face: where the finger is
+  });
+
+  it("the magnet reaches farther on a tall tower than on a low one", () => {
+    const off = 0.4 * S; // beyond the low magnet, within the tower magnet
+    const low = computeCarry({ kind: "cube", x: off, z: 0, yaw: 0, heldY: hover(1), stickyId: 1, others: tower(1) });
+    const high = computeCarry({ kind: "cube", x: off, z: 0, yaw: 0, heldY: hover(4), stickyId: 4, others: tower(4) });
+    expect(Math.abs(low.rest?.x ?? low.x)).toBeGreaterThan(0.2 * S);
+    expect(high.rest!.x).toBeCloseTo(0, 6); // put down exactly centred
+    expect(Math.abs(high.x)).toBeLessThan(off); // and already pulled towards it while carried
+  });
+
+  it("still slides in smoothly over the top up there (no jumps)", () => {
+    const t = tower(5);
+    let prev: number | null = null, worst = 0;
+    for (let x = 0; x <= 1.0 * S; x += 0.01) {
+      const r = computeCarry({ kind: "cube", x, z: 0, yaw: 0, heldY: hover(5), stickyId: 5, others: t });
+      if (prev !== null) worst = Math.max(worst, Math.abs(r.x - prev));
+      prev = r.x;
+    }
+    expect(worst).toBeLessThan(0.08);
+  });
+});

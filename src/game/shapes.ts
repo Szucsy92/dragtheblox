@@ -114,7 +114,7 @@ export const LOAD_ACCEL = 0.6;
 export const CAMERA_HOME: [number, number, number] = [12, 23, 20.5]; // ~40° above the rug: aiming stays accurate
 export const CAMERA_TARGET: [number, number, number] = [0, 1.5, 0];
 export const CAMERA_FOV = 45;
-export const CAMERA_MAX_POLAR = 1.3; // rad from straight down: never a near-horizontal view (the finger ray gets useless)
+export const CAMERA_MAX_POLAR = 1.25; // rad from straight down: never a near-horizontal view (the finger ray gets useless)
 export const CAMERA_MIN_POLAR = 0.15;
 /** Framing: the view always covers at least this wide a stretch of rug (a few blocks are seen big), plus the padding. */
 export const FRAME_MIN_SPAN = 8.4;
@@ -139,6 +139,8 @@ export const TILT_OK = 0.96;
 export const SNAP_STEP = 0.5;
 /** Magnet pull range around each grid point, in block units. */
 export const SNAP_RANGE = 0.25;
+/** On a tower (from the third level up) the magnet reaches this far: high up the finger cannot place precisely. */
+export const SNAP_RANGE_TOWER = 0.45;
 /** Inside this fraction of the range the magnet is exact; outside it eases off smoothly to nothing (no jumps). */
 export const SNAP_HARD = 0.6;
 /** Edge alignment (flush edges, centres) wins over the plain grid when it is nearly as close. */

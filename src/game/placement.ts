@@ -2,6 +2,7 @@
 // everything is plain numbers so it can be unit-tested.
 import {
   BLOCK_SCALE, ARENA_MARGIN, CONTACT_EPS, DRAG_LIFT, HOVER_GAP, PLAY_AREA, RUG_H, SAFE_EDGE, SNAP_EDGE_BIAS, SNAP_HARD, SNAP_RANGE, SNAP_STEP,
+  SNAP_RANGE_TOWER,
   SPAWN_HEIGHT, SPAWN_RADIUS, SUPPORT_KEEP, SUPPORT_OVERLAP, TILT_OK, halfExtents, shapeDef, type ShapeKind,
 } from "./shapes";
 
@@ -137,8 +138,9 @@ export function computeCarry(input: CarryInput): CarryResult {
   // Carried footprint in the support's own frame, and the support's half extents.
   const swap = Math.abs(Math.round((yawPref - oyaw) / HALF_PI)) % 2 === 1;
   const [ohx, , ohz] = halfExtents(o.kind);
-  const ax = snapAxis(lx0, swap ? hz : hx, ohx, true);
-  const az = snapAxis(lz0, swap ? hx : hz, ohz, true);
+  const range = topSnapRange(best.top);
+  const ax = snapAxis(lx0, swap ? hz : hx, ohx, true, range);
+  const az = snapAxis(lz0, swap ? hx : hz, ohz, true, range);
   const r0: CarryResult = {
     x: o.x + c * ax.v + s * az.v,
     z: o.z - s * ax.v + c * az.v,
@@ -155,13 +157,23 @@ export function computeCarry(input: CarryInput): CarryResult {
 }
 
 /**
+ * Magnet range (world units) on a top at height `top`: the normal range on a low block, growing to SNAP_RANGE_TOWER
+ * from the third level up. High up, the block is small on screen, the finger hides the tower and its top is seen at a
+ * flat angle, so the finger alone cannot place it precisely: the magnet does more of the work there.
+ */
+export function topSnapRange(top: number): number {
+  const levels = (top - RUG_H) / BLOCK_SCALE;
+  const t = Math.min(1, Math.max(0, (levels - 1) / 2));
+  return (SNAP_RANGE + (SNAP_RANGE_TOWER - SNAP_RANGE) * t) * BLOCK_SCALE;
+}
+
+/**
  * Magnet along one axis of a support / neighbour. `l` is where the carried block's centre wants to be relative to
  * the other block's centre, `h` its half size, `s` the other block's half size. Candidates: centred, edges flush
  * (carried edge level with the other block's edge) and, on a top, the half-cube grid. Exact inside the inner
  * zone, easing off to nothing at the edge of the range, so the block slides into place instead of jumping.
  */
-function snapAxis(l: number, h: number, s: number, onTop: boolean): { v: number; locked: boolean; rest: number } {
-  const range = SNAP_RANGE * BLOCK_SCALE;
+function snapAxis(l: number, h: number, s: number, onTop: boolean, range = SNAP_RANGE * BLOCK_SCALE): { v: number; locked: boolean; rest: number } {
   // On a top the centre of mass must stay over the support: a block whose centre sits on (or beyond) the edge tips
   // off, and the higher the tower, the sooner. Candidates and the result are therefore kept inside this limit.
   const lim = onTop ? Math.max(0, s - SAFE_EDGE * BLOCK_SCALE) : Infinity;
@@ -198,7 +210,9 @@ function snapAxis(l: number, h: number, s: number, onTop: boolean): { v: number;
   const t = (range - bestD) / (range - inner); // 1 -> 0 across the easing zone
   const w = t * t * (3 - 2 * t);
   const v = l + (bestC - l) * w;
-  return { v: soft(v), locked: false, rest: clampSafe(v) };
+  // While carrying it only eases towards the fit (no jump under the finger); put down on a top within the magnet's
+  // reach, it goes exactly into the fit: a fit that is nearly right is what was meant.
+  return { v: soft(v), locked: false, rest: onTop ? bestC : clampSafe(v) };
 }
 
 function finish(r: CarryResult, kind: ShapeKind, heldY: number, others: Other[]): CarryResult {
@@ -223,39 +237,53 @@ export interface Pick { id: number; x: number; z: number; top: number }
 
 /**
  * What is the finger pointing at? Casts the view ray through the bounding boxes of the other blocks and
- * returns the nearest one hit, with the spot of its top face the finger is aiming at (clamped onto the face
- * when the ray enters through the side). This is the "intent": pointing at a tower means "put it up there".
+ * returns the nearest one hit, with the spot of its top face the finger is aiming at. This is the "intent":
+ * pointing at a tower means "put it up there". When the ray enters through a SIDE face (a low view, or a finger
+ * on the side of a tower), only the sideways position along that face counts; across it the aim goes half a cube in
+ * from the face (the centre of a cube). Clamping the far-behind top-plane point onto the face used to aim at the
+ * very edge of the top, so the block landed half off the tower.
  */
 export function pickBlock(
   ox: number, oy: number, oz: number, dx: number, dy: number, dz: number,
   others: Other[], heldY: number, maxT = Infinity, margin = 0,
 ): Pick | null {
   if (dy >= -1e-6) return null; // the view ray always points down at the playroom
-  let best: { o: Other; t: number; ax: number; ay: number; az: number } | null = null;
+  let best: { o: Other; t: number; ax: number; ay: number; az: number; entry: "x" | "y" | "z" } | null = null;
   for (const o of others) {
     const [ax, ay, az] = worldHalf(o.kind, o.q);
     if (o.y - ay >= heldY) continue; // sits on / above the carried block
-    let t0 = 0, t1 = Infinity;
-    const slab = (p: number, d: number, c: number, h: number) => {
+    let t0 = 0, t1 = Infinity, entry: "x" | "y" | "z" = "y";
+    const slab = (p: number, d: number, c: number, h: number, axis: "x" | "y" | "z") => {
       if (Math.abs(d) < 1e-9) return p >= c - h && p <= c + h;
       let a = (c - h - p) / d, b = (c + h - p) / d;
       if (a > b) { const tmp = a; a = b; b = tmp; }
-      t0 = Math.max(t0, a); t1 = Math.min(t1, b);
+      if (a > t0) { t0 = a; entry = axis; }
+      t1 = Math.min(t1, b);
       return t0 <= t1;
     };
     // `margin`: generous aim. A tall tower is a narrow target seen from afar, and the finger hides it: a ray that
     // passes just beside it still counts as pointing at it (the hit point is clamped onto the real face below).
-    if (!slab(ox, dx, o.x, ax + margin) || !slab(oy, dy, o.y, ay) || !slab(oz, dz, o.z, az + margin)) continue;
+    if (!slab(ox, dx, o.x, ax + margin, "x") || !slab(oy, dy, o.y, ay, "y") || !slab(oz, dz, o.z, az + margin, "z")) continue;
     if (t0 > maxT) continue; // only blocks the finger sees BEFORE the floor point it would otherwise aim at
-    if (!best || t0 < best.t) best = { o, t: t0, ax, ay, az };
+    if (!best || t0 < best.t) best = { o, t: t0, ax, ay, az, entry };
   }
   if (!best) return null;
   const { o, ax, ay, az } = best;
   const top = o.y + ay;
+  const clampX = (v: number) => Math.min(o.x + ax, Math.max(o.x - ax, v));
+  const clampZ = (v: number) => Math.min(o.z + az, Math.max(o.z - az, v));
+  // Half a cube in from the face the ray entered through (the centre of a cube, the near end of a long brick).
+  const inward = (c: number, h: number, from: number) => c + Math.sign(from - c) * Math.max(0, h - 0.5 * BLOCK_SCALE);
+  if (best.entry === "x") {
+    const te = best.t;
+    return { id: o.id, x: inward(o.x, ax, ox + dx * te), z: clampZ(oz + dz * te), top };
+  }
+  if (best.entry === "z") {
+    const te = best.t;
+    return { id: o.id, x: clampX(ox + dx * te), z: inward(o.z, az, oz + dz * te), top };
+  }
   const tt = (top - oy) / dy;
-  const px = Math.min(o.x + ax, Math.max(o.x - ax, ox + dx * tt));
-  const pz = Math.min(o.z + az, Math.max(o.z - az, oz + dz * tt));
-  return { id: o.id, x: px, z: pz, top };
+  return { id: o.id, x: clampX(ox + dx * tt), z: clampZ(oz + dz * tt), top };
 }
 
 /**

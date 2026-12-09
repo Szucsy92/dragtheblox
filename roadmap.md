@@ -5,6 +5,7 @@
 - [ ] Tower stability and carry feel (stable rest spot, no drop, path-clipped carrying, careful tower carrying, solver iterations, camera framing, in-view spawn): the logic is unit-tested, the physics feel is not: play-test tall towers and a slow tower drag on a device and tune `SAFE_EDGE`, `LOAD_ACCEL`, `FRAME_MIN_SPAN`, `numSolverIterations`.
 - [ ] Android offline kiosk app (`native/android`): run the workflow once, then verify on a real device that the bundled game runs without internet, kiosk pinning, the update dialog and the signing branch. The Kotlin sources, the offline web build and the workflows were written without compiling or running them.
 - [ ] Enlarge the actual blocks by 25%, remove hemisphere and cone from the tray, and verify selection and physics.
+- [x] Precise fits on tall towers: stronger tower magnet, exact fit on release, side-face aiming at the block centre; camera tilt limit back to 1.25.
 - [x] Ball as a cannonball (flick to shoot, speed from the flick, aim help, heavy ball), bigger outlined blocks, more camera room (zoom out to 64, wider tilt), no orbit indicator.
 - [x] Brighter, roomier playroom (lighter colours and light, wider framing, slimmer see-through tray) and double-tap-hold-drag camera orbit.
 - [x] Double the tray previews in one horizontally scrollable row, retaining the original dimensional drawings without individual cards; verify touch selection.
