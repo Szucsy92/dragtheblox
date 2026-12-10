@@ -1,7 +1,7 @@
 import { memo, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { Outlines, RoundedBox } from "@react-three/drei";
-import { RigidBody, CuboidCollider, BallCollider, ConvexHullCollider, type RapierRigidBody } from "@react-three/rapier";
+import { RigidBody, CuboidCollider, BallCollider, ConeCollider, ConvexHullCollider, CylinderCollider, type RapierRigidBody } from "@react-three/rapier";
 import type { ThreeEvent } from "@react-three/fiber";
 import { BALL_DENSITY, BALL_RESTITUTION, BLOCK_SCALE as S, GROUP_BLOCK, type BlockData } from "@/game/shapes";
 import { bodies, kinds } from "@/game/registry";
@@ -110,7 +110,7 @@ export const Block = memo(function Block({ data, onGrab, active }: Props) {
   // Convex hull of exactly the visual geometry. Built by hand (not `colliders="hull"`), because the automatic hull
   // would also wrap the outline mesh and give the block a second collider.
   const hull = useMemo(() => {
-    if (!geo || kind === "arch") return null;
+    if (!geo || kind === "arch" || kind === "cylinder" || kind === "cone") return null;
     return new Float32Array(geo.getAttribute("position").array as ArrayLike<number>);
   }, [geo, kind]);
   const arch = useMemo(() => (kind === "arch" ? archColliderParts() : null), [kind]);
@@ -163,7 +163,16 @@ export const Block = memo(function Block({ data, onGrab, active }: Props) {
         </>
       );
       break;
-    default: // cylinder, cone, roof, half: hull of the exact visual geometry
+    case "cylinder":
+    case "cone":
+      // Real round colliders, NOT a 32-sided hull: two hull caps touching flat give the solver a 32-gon contact that it
+      // re-picks every step, so a cylinder tower kept trembling and twisting and never fell asleep.
+      mesh = <mesh geometry={geo!} {...common}>{mat}</mesh>;
+      manual = kind === "cylinder"
+        ? <CylinderCollider args={[0.5 * S, 0.5 * S]} />
+        : <ConeCollider args={[0.5 * S, 0.5 * S]} />;
+      break;
+    default: // roof, half: hull of the exact visual geometry (few-sided faces, stable)
       mesh = <mesh geometry={geo!} {...common}>{mat}</mesh>;
       manual = <ConvexHullCollider args={[hull!]} />;
   }
